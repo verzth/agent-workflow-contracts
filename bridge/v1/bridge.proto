@@ -1,0 +1,166 @@
+syntax = "proto3";
+
+package bridge.v1;
+
+option go_package = "github.com/verzth/agent-workflow-contracts/bridge/v1;bridgev1";
+
+import "google/protobuf/timestamp.proto";
+
+// BridgeService handles task publishing and streaming
+service BridgeService {
+  // PublishTask — MCP/Claude Code publishes a task
+  rpc PublishTask(PublishTaskRequest) returns (PublishTaskResponse);
+
+  // StreamTasks — Hermes subscribes to task stream (zero tokens)
+  rpc StreamTasks(StreamTasksRequest) returns (stream StreamTasksResponse);
+
+  // GetTaskStatus — Query task execution status
+  rpc GetTaskStatus(GetTaskStatusRequest) returns (GetTaskStatusResponse);
+
+  // UpdateTaskStatus — Hermes reports execution result
+  rpc UpdateTaskStatus(UpdateTaskStatusRequest) returns (UpdateTaskStatusResponse);
+
+  // HealthCheck
+  rpc Health(HealthRequest) returns (HealthResponse);
+}
+
+// KeyManagementService handles API key CRUD
+service KeyManagementService {
+  rpc ValidateKey(ValidateKeyRequest) returns (ValidateKeyResponse);
+  rpc CreateKey(CreateKeyRequest) returns (CreateKeyResponse);
+  rpc RevokeKey(RevokeKeyRequest) returns (RevokeKeyResponse);
+  rpc ListKeys(ListKeysRequest) returns (ListKeysResponse);
+}
+
+// --- Task Messages ---
+
+message PublishTaskRequest {
+  string api_key      = 1;
+  string subject      = 2;  // e.g. "hermes.tasks.nav-engine"
+  TaskPayload payload = 3;
+}
+
+message PublishTaskResponse {
+  string task_id = 1;
+  string status  = 2;
+}
+
+message StreamTasksRequest {
+  string api_key        = 1;
+  string subject_filter = 2;  // e.g. "hermes.tasks.*" or "hermes.tasks.nav-engine"
+}
+
+message StreamTasksResponse {
+  string task_id                      = 1;
+  string subject                     = 2;
+  TaskPayload payload                = 3;
+  google.protobuf.Timestamp created_at = 4;
+  string status                      = 5;
+  string result                      = 6;
+  string mr_url                      = 7;
+}
+
+message TaskPayload {
+  string objective         = 1;
+  string context           = 2;
+  string repo              = 3;   // e.g. "ai-workspace/nav-engine-v2"
+  string base_branch       = 4;   // e.g. "main"
+  string work_branch       = 5;   // e.g. "ai/task-nav-fix-001"
+  repeated string constraints = 6;
+  MergeRequestTarget mr_target = 7;
+  map<string, string> metadata = 8;
+}
+
+message MergeRequestTarget {
+  string repo    = 1;  // target root repo
+  string branch  = 2;  // target branch
+  string title   = 3;  // MR title
+}
+
+message GetTaskStatusRequest {
+  string api_key = 1;
+  string task_id = 2;
+}
+
+message GetTaskStatusResponse {
+  string task_id = 1;
+  string status  = 2;  // pending, in_progress, completed, failed
+  string result  = 3;
+  string mr_url  = 4;
+  google.protobuf.Timestamp updated_at = 5;
+}
+
+message UpdateTaskStatusRequest {
+  string api_key = 1;
+  string task_id = 2;
+  string status  = 3;
+  string result  = 4;
+  string mr_url  = 5;
+}
+
+message UpdateTaskStatusResponse {
+  bool success = 1;
+}
+
+// --- Key Management Messages ---
+
+message ValidateKeyRequest {
+  string api_key = 1;
+}
+
+message ValidateKeyResponse {
+  bool   valid   = 1;
+  string name    = 2;
+  string source  = 3;
+  repeated string scopes = 4;
+}
+
+message CreateKeyRequest {
+  string name    = 1;
+  string source  = 2;  // "plane", "mcp", "gitlab", "hermes"
+  repeated string scopes = 3;  // "publish", "subscribe", "admin"
+  int64  ttl_days = 4;  // 0 = no expiry
+}
+
+message CreateKeyResponse {
+  string key_id     = 1;
+  string raw_key    = 2;  // shown ONCE, not stored
+  string expires_at = 3;
+}
+
+message RevokeKeyRequest {
+  string api_key = 1;
+  string key_id  = 2;
+}
+
+message RevokeKeyResponse {
+  bool success = 1;
+}
+
+message ListKeysRequest {
+  string api_key = 1;
+}
+
+message ListKeysResponse {
+  repeated KeyInfo keys = 1;
+}
+
+message KeyInfo {
+  string key_id     = 1;
+  string name       = 2;
+  string source     = 3;
+  repeated string scopes = 4;
+  bool   is_active  = 5;
+  string created_at = 6;
+  string expires_at = 7;
+  string last_used  = 8;
+}
+
+// --- Health ---
+
+message HealthRequest {}
+message HealthResponse {
+  string status = 1;
+  string nats   = 2;
+  string db     = 3;
+}
